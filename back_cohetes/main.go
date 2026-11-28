@@ -1,14 +1,11 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"events"
 	"fmt"
 	"kafkax"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	pb "protoc/proto_gen"
@@ -26,74 +23,6 @@ import (
 )
 
 var instanceID = "not known"
-
-func getEnv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
-func registerWithConsul(consulAddr string) error {
-	payload := map[string]any{
-		"ID":      instanceID,
-		"Name":    "back-rocket",
-		"Address": instanceID, // resolvable via Docker's embedded DNS
-		"Port":    9000,
-		"Check": map[string]any{
-			"GRPC":                           fmt.Sprintf("%s:9000", instanceID),
-			"GRPCUseTLS":                     false,
-			"Interval":                       "5s",
-			"Timeout":                        "2s",
-			"DeregisterCriticalServiceAfter": "1m",
-		},
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-
-	var lastErr error
-	for attempt := 1; attempt <= 10; attempt++ {
-		req, err := http.NewRequest(http.MethodPut, consulAddr+"/v1/agent/service/register", bytes.NewReader(body))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Content-Type", "application/json")
-
-		resp, err := http.DefaultClient.Do(req)
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				log.Printf("registered %s with Consul at %s", instanceID, consulAddr)
-				return nil
-			}
-			lastErr = fmt.Errorf("consul returned status %d", resp.StatusCode)
-		} else {
-			lastErr = err
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
-	return fmt.Errorf("giving up registering with consul: %w", lastErr)
-}
-
-// deregisterFromConsul is called on shutdown so Consul (and therefore
-// every gateway watching it) stops routing traffic here immediately,
-// instead of waiting for DeregisterCriticalServiceAfter to time it out.
-func deregisterFromConsul(consulAddr string) {
-	req, err := http.NewRequest(http.MethodPut, consulAddr+"/v1/agent/service/deregister/"+instanceID, nil)
-	if err != nil {
-		log.Printf("failed to build deregister request: %v", err)
-		return
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		log.Printf("failed to deregister %s from consul: %v", instanceID, err)
-		return
-	}
-	resp.Body.Close()
-	log.Printf("deregistered %s from consul", instanceID)
-}
 
 func loadClientTLSCredentials() (credentials.TransportCredentials, error) {
 	pemServerCA, err := os.ReadFile("/etc/ssl/certs/grpc/ca.crt")
@@ -146,9 +75,7 @@ func main() {
 	producer := kafkax.NewWriter([]string{broker}, events.TopicRocketsCreated)
 	defer producer.Close()
 
-	if v := os.Getenv("INSTANCE_ID"); v != "" {
-		instanceID = v
-	}
+	instanceID = getenv("INSTANCE_ID", "unknown")
 
 	db_conn, err := conn()
 
@@ -171,7 +98,6 @@ func main() {
 
 	reflection.Register(grpcServer)
 
-	consulAddr := getEnv("CONSUL_HTTP_ADDR", "http://consul:8500")
 	// Graceful shutdown: on SIGTERM/SIGINT (what `docker stop` sends),
 	// deregister from Consul BEFORE the process actually exits, so
 	// gateways stop getting routed to a backend that's already gone.
@@ -182,7 +108,6 @@ func main() {
 		<-sigCh
 		log.Printf("shutting down %s", instanceID)
 		hs.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
-		deregisterFromConsul(consulAddr)
 
 		stopped := make(chan struct{})
 		go func() {
@@ -195,12 +120,6 @@ func main() {
 		case <-time.After(5 * time.Second):
 			log.Printf("graceful stop timed out, forcing")
 			grpcServer.Stop()
-		}
-	}()
-
-	go func() {
-		if err := registerWithConsul(consulAddr); err != nil {
-			log.Printf("WARNING: %v", err)
 		}
 	}()
 
