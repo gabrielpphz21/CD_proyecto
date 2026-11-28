@@ -21,5 +21,6 @@ for service in "${services[@]}"; do
     openssl req -new -key certs/$service.key -out certs/$service.csr -subj "/CN=grpc-$service"
     openssl x509 -req -days 365 -in certs/$service.csr \
     -CA certs/ca.crt -CAkey certs/ca.key -CAcreateserial -out certs/$service.crt
+    done
 
 rm certs/*.csr certs/*.srl
