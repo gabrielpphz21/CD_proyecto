@@ -10,7 +10,6 @@ import (
 	"kafkax"
 	"log"
 	"math/rand"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -170,18 +169,6 @@ func main() {
 		log.Fatalf("Failed to connect: %v", err)
 	}
 	defer conn_mtls.Close()
-
-	// Start a lightweight health endpoint in the background (GPTOSO health check)
-	go func() {
-		http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-			// Optional: verify Kafka connection / consumer loop is healthy
-			w.WriteHeader(http.StatusOK)
-			w.Write([]byte("ok"))
-		})
-		if err := http.ListenAndServe(":8080", nil); err != nil {
-			log.Printf("health server error: %v", err)
-		}
-	}()
 
 	if err_1 != nil {
 		log.Fatal("Error while initializing database")

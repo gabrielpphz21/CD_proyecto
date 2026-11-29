@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: back-rockets
+  labels:
+    app: back-rockets
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: back-rockets
+  template:
+    metadata:
+      labels:
+        app: back-rockets
+    spec:
+      containers:
+        - name: back-rockets
+          image: back-rockets:latest
+          imagePullPolicy: Never
+          env:
+            - name: INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          volumeMounts:
+            - name: tls-certs
+              mountPath: "/etc/ssl/certs/grpc"
+              readOnly: true
+      volumes:
+      - name: tls-certs
+        secret:
+          secretName: back-rockets-secret    

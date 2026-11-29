@@ -1,9 +1,9 @@
-services=("back-info" "back-rockets" "back-satelites"  "cohete-consumer" "satelite-consumer")
+services=("back-info" "back-rockets" "back-satelites")
 
-consumers=("cohete-consumer" "satelite-consumer")
+n_r_services=("cohetes-consumer" "satelites-consumer" "mtls-server")
 
 for service in "${services[@]}"; do 
-    echo "
+    cat <<EOF > "k8s/${service}.yaml"
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,28 +21,28 @@ spec:
         app: ${service}
     spec:
       containers:
-      - name: ${service}
-        image: ${service}:latest
-        imagePullPolicy: Never
-        env:
-        - name: INSTANCE_ID
-            valueFrom:
-            fieldRef:
-                fieldPath: metadata.name
-        volumeMounts:
-        - name: tls-certs
-          mountPath: "/etc/ssl/certs/grpc"
-          readOnly: true
+        - name: ${service}
+          image: ${service}:latest
+          imagePullPolicy: Never
+          env:
+            - name: INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          volumeMounts:
+            - name: tls-certs
+              mountPath: "/etc/ssl/certs/grpc"
+              readOnly: true
       volumes:
       - name: tls-certs
         secret:
           secretName: ${service}-secret    
-    "
+EOF
 
 done
 
-for service in "${consumers[@]}"; do 
-    echo "
+for service in "${n_r_services[@]}"; do 
+    cat <<EOF > "k8s/${service}.yaml"
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -50,7 +50,7 @@ metadata:
   labels:
     app: ${service}
 spec:
-  replicas: 1
+  replicas: 3
   selector:
     matchLabels:
       app: ${service}
@@ -60,17 +60,22 @@ spec:
         app: ${service}
     spec:
       containers:
-      - name: ${service}
-        image: ${service}:latest
-        imagePullPolicy: Never
-        volumeMounts:
-        - name: tls-certs
-          mountPath: "/etc/ssl/certs/grpc"
-          readOnly: true
+        - name: ${service}
+          image: ${service}:latest
+          imagePullPolicy: Never
+          env:
+            - name: INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          volumeMounts:
+            - name: tls-certs
+              mountPath: "/etc/ssl/certs/grpc"
+              readOnly: true
       volumes:
       - name: tls-certs
         secret:
           secretName: ${service}-secret    
-    "
+EOF
 
 done

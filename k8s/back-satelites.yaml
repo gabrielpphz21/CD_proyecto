@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: back-satelites
+  labels:
+    app: back-satelites
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: back-satelites
+  template:
+    metadata:
+      labels:
+        app: back-satelites
+    spec:
+      containers:
+        - name: back-satelites
+          image: back-satelites:latest
+          imagePullPolicy: Never
+          env:
+            - name: INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          volumeMounts:
+            - name: tls-certs
+              mountPath: "/etc/ssl/certs/grpc"
+              readOnly: true
+      volumes:
+      - name: tls-certs
+        secret:
+          secretName: back-satelites-secret    

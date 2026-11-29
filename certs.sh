@@ -13,8 +13,7 @@ openssl x509 -req -days 365 -in certs/server.csr \
   -extfile <(printf "subjectAltName=DNS:grpc-server-service,DNS:grpc-server-service.default.svc.cluster.local,IP:127.0.0.1")
 
 # 3. Client Key & Cert
-services=("back-info-1" "back-info-2" "back-info-3" "back-rockets-1" "back-rockets-2" "back-rockets-3"
-"back-satelites-1" "back-satelites-2" "back-satelites-3" "cohete-consumer" "satelite-consumer")
+services=("back-info" "back-rockets" "back-satelites" "cohetes-consumer" "satelites-consumer")
 
 for service in "${services[@]}"; do 
     openssl genrsa -out certs/$service.key 2048

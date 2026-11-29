@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: satelites-consumer
+  labels:
+    app: satelites-consumer
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: satelites-consumer
+  template:
+    metadata:
+      labels:
+        app: satelites-consumer
+    spec:
+      containers:
+        - name: satelites-consumer
+          image: satelites-consumer:latest
+          imagePullPolicy: Never
+          env:
+            - name: INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          volumeMounts:
+            - name: tls-certs
+              mountPath: "/etc/ssl/certs/grpc"
+              readOnly: true
+      volumes:
+      - name: tls-certs
+        secret:
+          secretName: satelites-consumer-secret    

@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: back-info
+  labels:
+    app: back-info
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: back-info
+  template:
+    metadata:
+      labels:
+        app: back-info
+    spec:
+      containers:
+        - name: back-info
+          image: back-info:latest
+          imagePullPolicy: Never
+          env:
+            - name: INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          volumeMounts:
+            - name: tls-certs
+              mountPath: "/etc/ssl/certs/grpc"
+              readOnly: true
+      volumes:
+      - name: tls-certs
+        secret:
+          secretName: back-info-secret    
