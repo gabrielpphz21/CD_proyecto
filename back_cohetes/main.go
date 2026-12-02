@@ -14,8 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"go.uber.org/zap"
+	"context"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
@@ -63,6 +65,17 @@ func main() {
 		sugar_w.Fatalw("Failed to load client TLS credentials", "error", err)
 	}
 
+	ctx := context.Background()
+	tp, err := initTracer(ctx, instanceID)
+	if err != nil {
+		sugar_w.Fatalw("Failed to init tracer", "error", err)
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = tp.Shutdown(shutdownCtx) // flushes pending spans
+	}()
+
 	//initialize tally scope
 	scope, reporter, closer := TallyScope(instanceID)
 	defer closer.Close()
@@ -108,8 +121,9 @@ func main() {
 		sugar_w.Fatalw("failed to listen port 9000", "error", err)
 	}
 
-	grpcServer := grpc.NewServer()
-
+	grpcServer := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+	)
 	pb.RegisterRocketServiceServer(grpcServer, &Server{conn: db_conn, producer: producer, sugar: sugar_w, ct_r: total_r})
 
 	hs := health.NewServer()

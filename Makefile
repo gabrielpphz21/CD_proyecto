@@ -12,3 +12,8 @@ build_microservices:
 
 forward:
 	bash k8s/forwar.sh
+
+set_up_k8:
+	make change_docker_to_minikube_daemon
+	make build_microservices
+	bash k8s/kubernetes_flow.sh

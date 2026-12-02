@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
@@ -33,10 +34,21 @@ func TallyScope(instance_id string) (tally.Scope, tally_prom.Reporter, io.Closer
 	return scope, reporter, closer
 }
 
-func initTracer(ctx context.Context) (*sdktrace.TracerProvider, error) {
+func initTracer(ctx context.Context, instance_id string) (*sdktrace.TracerProvider, error) {
+	endpoint := getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "jaeger-collector.default.svc.cluster.local:4317")
+
 	exporter, err := otlptracegrpc.New(ctx,
-		otlptracegrpc.WithEndpoint("localhost:4317"),
+		otlptracegrpc.WithEndpoint(endpoint),
 		otlptracegrpc.WithInsecure(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	res, err := resource.New(ctx,
+		resource.WithAttributes(
+			semconv.ServiceName("back-rockets"),
+			attribute.String("service.instance.id", instance_id),
+		),
 	)
 	if err != nil {
 		return nil, err
@@ -44,12 +56,15 @@ func initTracer(ctx context.Context) (*sdktrace.TracerProvider, error) {
 
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter),
-		sdktrace.WithResource(resource.NewWithAttributes(
-			semconv.SchemaURL,
-			semconv.ServiceName("back-rockets"), // name shown in Jaeger
-		)),
+		sdktrace.WithResource(res),
 	)
 	otel.SetTracerProvider(tp)
+
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
+
 	return tp, nil
 }
 
