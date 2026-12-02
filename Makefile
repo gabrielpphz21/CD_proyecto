@@ -9,3 +9,6 @@ build_microservices:
 	minikube image build -t satelites-consumer:latest -f satelites_consumer/Dockerfile .
 	minikube image build -t cohetes-consumer:latest -f cohetes_consumer/Dockerfile .
 	minikube image build -t mtls-server:latest -f mtls_server/Dockerfile .
+
+forward:
+	bash k8s/forwar.sh

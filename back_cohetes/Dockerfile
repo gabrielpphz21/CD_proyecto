@@ -18,4 +18,5 @@ WORKDIR /golangApp
 COPY --from=builder /golangApp/main .
 
 EXPOSE 9000
+EXPOSE 8080
 CMD [ "./main" ]

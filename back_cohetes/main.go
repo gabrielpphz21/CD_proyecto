@@ -1,19 +1,20 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"events"
 	"fmt"
 	"kafkax"
-	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	pb "protoc/proto_gen"
 	"syscall"
 	"time"
 
-	"crypto/tls"
-	"crypto/x509"
+	"go.uber.org/zap"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -50,47 +51,66 @@ func loadClientTLSCredentials() (credentials.TransportCredentials, error) {
 }
 
 func main() {
+	logger := zap.NewExample()
+	defer logger.Sync()
 
+	sugar := logger.Sugar()
+
+	instanceID = getenv("INSTANCE_ID", "unknown")
+	sugar_w := sugar.With("service", "back_rockets", "intanceID", instanceID)
 	creds, err := loadClientTLSCredentials()
 	if err != nil {
-		log.Fatalf("Failed to load client TLS credentials: %v", err)
+		sugar_w.Fatalw("Failed to load client TLS credentials", "error", err)
 	}
+
+	//initialize tally scope
+	scope, reporter, closer := TallyScope(instanceID)
+	defer closer.Close()
+
+	total_r := scope.Counter("total_requests")
 
 	// Connect to Kubernetes internal DNS service address
 	target := "grpc-server-service.default.svc.cluster.local:50051"
 
-	log.Printf("Connecting to %s with mTLS...", target)
+	sugar_w.Infow("Connecting to mtls server with mTLS...", "target", target)
 	conn_mtls, err := grpc.NewClient(target, grpc.WithTransportCredentials(creds))
 	if err != nil {
-		log.Fatalf("Failed to connect: %v", err)
+		sugar_w.Fatalw("Failed to connect with mTLS server", "error", err)
 	}
 	defer conn_mtls.Close()
 
 	broker := getenv("KAFKA_BROKER", "localhost:9092")
 
 	if err := kafkax.EnsureTopic(broker, events.TopicRocketsCreated, 3); err != nil {
-		log.Fatalf("ensure topic: %v", err)
+		sugar_w.Fatalw("Failled to ensure Kafka topic", "error", err)
 	}
 
 	producer := kafkax.NewWriter([]string{broker}, events.TopicRocketsCreated)
 	defer producer.Close()
 
-	instanceID = getenv("INSTANCE_ID", "unknown")
-
 	db_conn, err := conn()
 
 	if err != nil {
-		log.Fatal("Base de datos caída")
+		sugar_w.Fatalw("Unable to connect to Database", "error", err)
 	}
+
+	go func() {
+		mux := http.NewServeMux()
+		mux.Handle("/metrics", reporter.HTTPHandler())
+
+		if err := http.ListenAndServe(":8080", mux); err != nil {
+			sugar.Errorf("metrics server failed")
+		}
+	}()
 
 	lis, err1 := net.Listen("tcp", ":9000")
 	if err1 != nil {
-		log.Fatalf("failed to listen: %v", err1)
+		sugar_w.Fatalw("failed to listen port 9000", "error", err)
 	}
 
 	grpcServer := grpc.NewServer()
 
-	pb.RegisterRocketServiceServer(grpcServer, &Server{conn: db_conn, producer: producer})
+	pb.RegisterRocketServiceServer(grpcServer, &Server{conn: db_conn, producer: producer, sugar: sugar_w, ct_r: total_r})
 
 	hs := health.NewServer()
 	healthpb.RegisterHealthServer(grpcServer, hs)
@@ -106,7 +126,7 @@ func main() {
 	defer signal.Stop(sigCh)
 	go func() {
 		<-sigCh
-		log.Printf("shutting down %s", instanceID)
+		sugar_w.Infow("shutting down")
 		hs.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 
 		stopped := make(chan struct{})
@@ -118,13 +138,13 @@ func main() {
 		select {
 		case <-stopped:
 		case <-time.After(5 * time.Second):
-			log.Printf("graceful stop timed out, forcing")
+			sugar_w.Infow("graceful stop timed out, forcing")
 			grpcServer.Stop()
 		}
 	}()
 
 	if err := grpcServer.Serve(lis); err != nil {
-		log.Fatalf("grpc server error: %v", err)
+		sugar_w.Fatalf("GRPC server error", "error", err)
 	}
 
 }

@@ -16,6 +16,18 @@ for service in "${services[@]}"; do
 
 done
 
+#prep for psql 
+minikube kubectl -- create configmap postgres-init-sql \
+  --from-file=init.sql=./init.sql \
+  --dry-run=client -o yaml | minikube kubectl -- apply -f -
+
+#deploy kafka and postgres
+minikube kubectl -- apply -f k8s/kafka.yaml
+minikube kubectl -- apply -f k8s/postgres.yaml
+minikube kubectl -- apply -f k8s/prometheus.yaml
+minikube kubectl -- apply -f k8s/jaeger.yaml
+
+
 # Apply resources
 minikube kubectl -- apply -f k8s/mtls-server.yaml
 

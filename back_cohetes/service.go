@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/segmentio/kafka-go"
+	"github.com/uber-go/tally/v4"
+	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -20,6 +22,8 @@ type Server struct {
 	pb.UnimplementedRocketServiceServer
 	conn     *pgx.Conn
 	producer *kafka.Writer
+	sugar    *zap.SugaredLogger
+	ct_r     tally.Counter
 }
 
 func (r *Rocket) To_proto() *pb.Rocket {
@@ -43,7 +47,8 @@ func (hr *HyperRocket) To_proto() *pb.HyperRocket {
 }
 
 func (s *Server) GetRocket(ctx context.Context, r *pb.GetRocketRequest) (*pb.GetRocketResponse, error) {
-	rockets, err := get_rockets(s.conn)
+	s.ct_r.Inc(1)
+	rockets, err := get_rockets(s.conn, s.sugar)
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "error llamando cohetes")
 	}
@@ -59,7 +64,8 @@ func (s *Server) GetRocket(ctx context.Context, r *pb.GetRocketRequest) (*pb.Get
 }
 
 func (s *Server) GetRocketInfo(ctx context.Context, r *pb.GetRocketInfoRequest) (*pb.GetRocketInfoResponse, error) {
-	rkt, hr, err := rocket_info(fmt.Sprint(r.Id), s.conn)
+	s.ct_r.Inc(1)
+	rkt, hr, err := rocket_info(fmt.Sprint(r.Id), s.conn, s.sugar)
 
 	if err != nil {
 		fmt.Println(err.Error())
@@ -77,6 +83,7 @@ func (s *Server) GetRocketInfo(ctx context.Context, r *pb.GetRocketInfoRequest) 
 }
 
 func (s *Server) CreateRocket(ctx context.Context, r *pb.CreateRocketRequest) (*pb.CreateRocketResponse, error) {
+	s.ct_r.Inc(1)
 
 	rocket_p := &Rocket{}
 	if r.Rocket == nil {
@@ -84,7 +91,7 @@ func (s *Server) CreateRocket(ctx context.Context, r *pb.CreateRocketRequest) (*
 	}
 	rocket_p.Id = int(r.Rocket.Id)
 	rocket_p.Satelite = int(r.Rocket.Satelite)
-	id_d, err1 := insert_rocket(rocket_p, s.conn)
+	id_d, err1 := insert_rocket(rocket_p, s.conn, s.sugar)
 	if err1 != nil {
 		return nil, status.Error(codes.Unavailable, "error creando cohete")
 	}
@@ -122,8 +129,9 @@ func (s *Server) CreateRocket(ctx context.Context, r *pb.CreateRocketRequest) (*
 }
 
 func (s *Server) DeleteRocket(ctx context.Context, r *pb.DeleteRocketRequest) (*pb.DeleteRocketResponse, error) {
+	s.ct_r.Inc(1)
 
-	err1 := delete_rocket(fmt.Sprint(r.Id), s.conn)
+	err1 := delete_rocket(fmt.Sprint(r.Id), s.conn, s.sugar)
 	if err1 != nil {
 		return nil, status.Error(codes.Unavailable, "error borrando cohete")
 	}
@@ -131,13 +139,14 @@ func (s *Server) DeleteRocket(ctx context.Context, r *pb.DeleteRocketRequest) (*
 }
 
 func (s *Server) UpdateRocket(ctx context.Context, r *pb.UpdateRocketRequest) (*pb.UpdateRocketResponse, error) {
+	s.ct_r.Inc(1)
 	rocket_p := &Rocket{}
 	if r.Rocket == nil {
 		return nil, status.Error(codes.InvalidArgument, "el hyper cohete es requerido")
 	}
 	rocket_p.Id = int(r.Rocket.Id)
 	rocket_p.Satelite = int(r.Rocket.Satelite)
-	err1 := update_rocket(rocket_p, s.conn)
+	err1 := update_rocket(rocket_p, s.conn, s.sugar)
 	if err1 != nil {
 		return nil, status.Error(codes.Unavailable, "error actualizando cohete")
 	}
@@ -145,6 +154,7 @@ func (s *Server) UpdateRocket(ctx context.Context, r *pb.UpdateRocketRequest) (*
 }
 
 func (s *Server) CreateHyperRocket(ctx context.Context, r *pb.CreateHyperRocketRequest) (*pb.CreateHyperRocketResponse, error) {
+	s.ct_r.Inc(1)
 	hr_p := &HyperRocket{}
 	if r.HyperRocket == nil {
 		return nil, status.Error(codes.InvalidArgument, "el hyper cohete es requerido")
@@ -157,7 +167,7 @@ func (s *Server) CreateHyperRocket(ctx context.Context, r *pb.CreateHyperRocketR
 	hr_p.X = float64(r.HyperRocket.X)
 	hr_p.Y = float64(r.HyperRocket.Y)
 	hr_p.Z = float64(r.HyperRocket.Z)
-	err1 := insert_hyperrocket(hr_p, s.conn)
+	err1 := insert_hyperrocket(hr_p, s.conn, s.sugar)
 	if err1 != nil {
 		log.Print("error creando hyper cohete: ", err1)
 		return nil, status.Error(codes.Unavailable, "error creando hyper cohete")
@@ -167,8 +177,9 @@ func (s *Server) CreateHyperRocket(ctx context.Context, r *pb.CreateHyperRocketR
 }
 
 func (s *Server) DeleteHyperRocket(ctx context.Context, r *pb.DeleteHyperRocketRequest) (*pb.DeleteHyperRocketResponse, error) {
+	s.ct_r.Inc(1)
 
-	err1 := delete_hyperrocketLatest(fmt.Sprint(r.Id), s.conn)
+	err1 := delete_hyperrocketLatest(fmt.Sprint(r.Id), s.conn, s.sugar)
 	if err1 != nil {
 		return nil, status.Error(codes.Unavailable, "error borrando hyper cohete")
 	}

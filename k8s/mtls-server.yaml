@@ -5,7 +5,7 @@ metadata:
   labels:
     app: mtls-server
 spec:
-  replicas: 3
+  replicas: 1
   selector:
     matchLabels:
       app: mtls-server
@@ -23,6 +23,8 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            - name: KAFKA_BROKER
+              value: kafka:9092
           volumeMounts:
             - name: tls-certs
               mountPath: "/etc/ssl/certs/grpc"
